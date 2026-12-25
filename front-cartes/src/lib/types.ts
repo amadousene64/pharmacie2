@@ -218,6 +218,11 @@ export interface PersonneEnrolee {
   photoId: string;
   produite: boolean;
   codeImmatriculation: string | null;
+  /** NIN, EXTRAIT, NOM (automatique) ou MANUEL. */
+  modeRapprochement?: string | null;
+  /** Dernière décision manuelle : qui, et pourquoi. */
+  productionPar?: string | null;
+  commentaireProduction?: string | null;
 }
 
 export interface DossierEnrolement {

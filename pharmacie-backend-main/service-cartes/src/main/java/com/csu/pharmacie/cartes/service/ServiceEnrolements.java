@@ -306,13 +306,29 @@ public class ServiceEnrolements {
 
     private static final List<String> COLONNES_EXPORT = List.of("N° dossier", "Date", "Type", "Lieu", "Agent", "Adhérent",
             "Code adhérent", "Rôle", "Lien", "Prénom", "Nom", "Sexe", "Date de naissance", "Téléphone", "NIN / extrait", "Carte",
-            "Code immatriculation", "Produite le");
+            "Code immatriculation", "Produite le", "Rapprochement");
 
     private static List<Object> ligneExport(DossierEnrolement e, PersonneEnrolee p) {
         return new ArrayList<>(Arrays.asList(e.getNumero(), e.getDateEnrolement(), libelle(e.getType()), e.getLieu(),
                 e.getAgentNom(), e.getAdherentNom(), e.getAdherentCode(), "ADHERENT".equals(p.getRole()) ? "Adhérent" : "Personne à charge",
                 p.getLien(), p.getPrenom(), p.getNom(), p.getSexe(), p.getDateNaissance(), p.getTelephone(), p.getNin(),
-                p.isProduite() ? "Produite" : "À produire", p.getCodeImmatriculation(), p.getDateProduction()));
+                p.isProduite() ? "Produite" : "À produire", p.getCodeImmatriculation(), p.getDateProduction(), rapprochement(p)));
+    }
+
+    /** Comment la personne a été reconnue produite (ou remise à produire), pour le suivi. */
+    private static String rapprochement(PersonneEnrolee p) {
+        String mode = p.getModeRapprochement() == null ? null : switch (p.getModeRapprochement()) {
+            case "NIN" -> "Automatique (NIN)";
+            case "EXTRAIT" -> "Automatique (extrait)";
+            case "NOM" -> "Automatique (nom et naissance)";
+            case "MANUEL" -> "Manuel";
+            default -> p.getModeRapprochement();
+        };
+        if (p.getProductionPar() == null) {
+            return mode;
+        }
+        return (mode == null ? "Remis à produire" : mode) + " par " + p.getProductionPar()
+                + (p.getCommentaireProduction() == null ? "" : " : " + p.getCommentaireProduction());
     }
 
     /**

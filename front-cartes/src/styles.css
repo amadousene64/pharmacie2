@@ -434,3 +434,11 @@ input.ocr.doute, select.ocr.doute { background: var(--orange-clair); border: 2px
 
 /* motif de rejet dans la liste : deux lignes au plus, le texte complet au survol et dans le dossier */
 .motif-rejet { color: var(--rouge-texte); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 340px; }
+
+/* rapprochement manuel : cartes proposées */
+.propositions { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 14px; }
+.proposition { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--trait); border-radius: 10px; cursor: pointer; }
+.proposition small { display: block; color: var(--encre-2); }
+.proposition small.rouge { color: var(--rouge-texte); }
+.proposition.choisie { border-color: var(--vert); background: var(--vert-clair); }
+.proposition.deja-reliee { opacity: 0.6; cursor: not-allowed; }

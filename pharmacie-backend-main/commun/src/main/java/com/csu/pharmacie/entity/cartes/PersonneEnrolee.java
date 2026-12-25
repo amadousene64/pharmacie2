@@ -1,5 +1,6 @@
 package com.csu.pharmacie.entity.cartes;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
@@ -53,6 +54,12 @@ public class PersonneEnrolee {
     private String carteId;
     private String codeImmatriculation;
     private LocalDateTime dateProduction;
-    /** NIN, EXTRAIT ou NOM : règle qui a permis le rapprochement. */
+    /** NIN, EXTRAIT ou NOM : règle qui a permis le rapprochement ; MANUEL : décidé par un utilisateur. */
     private String modeRapprochement;
+    /** Rapprochement manuel : qui l'a fait et pourquoi (saisie erronée…). */
+    private String productionPar;
+    @Column(length = 500)
+    private String commentaireProduction;
+    /** Carte écartée à la main (mauvais rapprochement) : le rapprochement automatique ne la reprend plus. */
+    private String carteRefuseeId;
 }

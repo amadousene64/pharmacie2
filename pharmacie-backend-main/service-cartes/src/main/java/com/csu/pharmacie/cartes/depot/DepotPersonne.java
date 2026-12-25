@@ -22,6 +22,8 @@ public interface DepotPersonne extends JpaRepository<PersonneEnrolee, String> {
 
     boolean existsByPhotoId(String photoId);
 
+    List<PersonneEnrolee> findByCarteIdIn(Collection<String> carteIds);
+
     /** [agentId, produite, nombre]. */
     @Query("select p.agentId, p.produite, count(p) from PersonneEnrolee p group by p.agentId, p.produite")
     List<Object[]> compterParAgent();

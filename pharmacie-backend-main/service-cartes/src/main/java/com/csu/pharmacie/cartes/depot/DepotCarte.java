@@ -23,6 +23,8 @@ public interface DepotCarte extends JpaRepository<CarteBeneficiaire, String> {
 
     List<CarteBeneficiaire> findByNomCleIn(Collection<String> noms);
 
+    List<CarteBeneficiaire> findTop300ByDateNaissance(java.time.LocalDate dateNaissance);
+
     /** Cartes d'une feuille dont l'agent n'avait pas encore de compte. */
     @Query("""
             select c from CarteBeneficiaire c

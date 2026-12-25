@@ -1,5 +1,6 @@
 package com.csu.pharmacie.cartes.service;
 
+import com.csu.pharmacie.cartes.config.Session;
 import com.csu.pharmacie.cartes.depot.DepotCarte;
 import com.csu.pharmacie.cartes.depot.DepotEnrolement;
 import com.csu.pharmacie.cartes.depot.DepotLigneReclamation;
@@ -12,6 +13,7 @@ import com.csu.pharmacie.entity.cartes.PersonneEnrolee;
 import com.csu.pharmacie.entity.cartes.ReclamationCarte;
 import com.csu.pharmacie.entity.cartes.StatutCarte;
 import com.csu.pharmacie.entity.cartes.StatutLigneReclamation;
+import com.csu.pharmacie.commun.web.ExceptionMetier;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -92,7 +94,7 @@ public class ServiceRapprochement {
                     continue;
                 }
                 parNin.getOrDefault(p.getNin(), List.of()).stream()
-                        .filter(c -> !prises.contains(c.getId()))
+                        .filter(c -> !prises.contains(c.getId()) && !c.getId().equals(p.getCarteRefuseeId()))
                         .filter(c -> nin || p.getDateNaissance() != null && p.getDateNaissance().equals(c.getDateNaissance()))
                         .findFirst().ifPresent(c -> lier(p, c, mode, prises, trouvees, dossiers));
             }
@@ -107,14 +109,15 @@ public class ServiceRapprochement {
                     List<CarteBeneficiaire> libres = homonymes.stream().filter(c -> !prises.contains(c.getId())).toList();
                     if (candidats.size() == 1 && libres.size() == 1) {
                         // Deux NIN valides et différents : ce sont deux personnes, malgré le même nom.
-                        if (!ninsContraires(candidats.get(0), libres.get(0))) {
+                        if (!ninsContraires(candidats.get(0), libres.get(0)) && !libres.get(0).getId().equals(candidats.get(0).getCarteRefuseeId())) {
                             lier(candidats.get(0), libres.get(0), "NOM", prises, trouvees, dossiers);
                         }
                         return;
                     }
                     for (CarteBeneficiaire carte : libres) {
                         List<PersonneEnrolee> memeAgent = candidats.stream()
-                                .filter(p -> !p.isProduite() && agentsDe(carte).contains(p.getAgentId()) && !ninsContraires(p, carte)).toList();
+                                .filter(p -> !p.isProduite() && agentsDe(carte).contains(p.getAgentId()) && !ninsContraires(p, carte)
+                                        && !carte.getId().equals(p.getCarteRefuseeId())).toList();
                         if (memeAgent.size() == 1) {
                             lier(memeAgent.get(0), carte, "NOM", prises, trouvees, dossiers);
                         }
@@ -140,6 +143,143 @@ public class ServiceRapprochement {
         prises.add(c.getId());
         trouvees.add(p);
         dossiers.add(p.getEnrolementId());
+    }
+
+    // ────────────────────────────── rapprochement manuel ──────────────────────────────
+
+    /**
+     * Une saisie erronée (nom, date, NIN) peut empêcher le rapprochement automatique : un utilisateur
+     * marque alors la personne « produite », en désignant la carte si elle est dans la base, sinon avec
+     * un motif (et le code d'immatriculation s'il le connaît).
+     */
+    @Transactional
+    public PersonneEnrolee marquerProduite(String personneId, String carteId, String code, String commentaire) {
+        PersonneEnrolee p = personnes.findById(personneId).orElseThrow(() -> ExceptionMetier.introuvable("Personne enrôlée introuvable."));
+        if (p.isProduite()) {
+            throw ExceptionMetier.conflit(p.getPrenom() + " " + p.getNom() + " est déjà marqué(e) produit(e).");
+        }
+        String motif = commentaire == null ? null : commentaire.trim();
+        if (motif != null && motif.isEmpty()) {
+            motif = null;
+        }
+        CarteBeneficiaire c = null;
+        if (carteId != null && !carteId.isBlank()) {
+            c = cartes.findById(carteId).orElseThrow(() -> ExceptionMetier.introuvable("Carte introuvable."));
+            List<PersonneEnrolee> deja = personnes.findByCarteIdIn(List.of(carteId));
+            if (!deja.isEmpty()) {
+                PersonneEnrolee autre = deja.get(0);
+                throw ExceptionMetier.conflit("Cette carte est déjà reliée à " + autre.getPrenom() + " " + autre.getNom()
+                        + " : remettez d'abord cette personne « à produire ».");
+            }
+        } else if (motif == null || motif.length() < 5) {
+            throw ExceptionMetier.invalide("Sans carte choisie, indiquez le motif (ex. : nom mal saisi à l'enrôlement, carte vérifiée).");
+        }
+        Session s = Session.courante();
+        p.setProduite(true);
+        p.setModeRapprochement("MANUEL");
+        p.setProductionPar(s.nom());
+        p.setCommentaireProduction(motif);
+        if (c != null) {
+            p.setCarteId(c.getId());
+            p.setCodeImmatriculation(c.getCodeImmatriculation());
+            p.setDateProduction(c.getDateProduction() != null ? c.getDateProduction() : LocalDateTime.now());
+            if (c.getPhotoId() == null && p.getPhotoId() != null) {
+                c.setPhotoId(p.getPhotoId());
+                cartes.save(c);
+            }
+        } else {
+            p.setCarteId(null);
+            p.setCodeImmatriculation(code == null || code.isBlank() ? null : Normalisation.code(code));
+            p.setDateProduction(LocalDateTime.now());
+        }
+        personnes.save(p);
+        recompter(p.getEnrolementId());
+        journal.tracer("Enrôlé marqué produit (manuel)", p.getPrenom() + " " + p.getNom(),
+                (c != null ? "carte " + (c.getCodeImmatriculation() != null ? c.getCodeImmatriculation() : c.getNumeroCarte()) : "sans carte")
+                        + (motif == null ? "" : " – " + motif));
+        return p;
+    }
+
+    /**
+     * Retour à « à produire » : erreur de saisie corrigée, ou mauvais rapprochement automatique. La carte
+     * écartée n'est plus proposée par le rapprochement automatique pour cette personne.
+     */
+    @Transactional
+    public PersonneEnrolee remettreAProduire(String personneId, String commentaire) {
+        PersonneEnrolee p = personnes.findById(personneId).orElseThrow(() -> ExceptionMetier.introuvable("Personne enrôlée introuvable."));
+        if (!p.isProduite()) {
+            throw ExceptionMetier.conflit(p.getPrenom() + " " + p.getNom() + " est déjà « à produire ».");
+        }
+        String motif = commentaire == null ? "" : commentaire.trim();
+        if (motif.length() < 5) {
+            throw ExceptionMetier.invalide("Indiquez pourquoi cette personne n'est pas produite (ex. : rapprochée par erreur avec un homonyme).");
+        }
+        String ancienne = p.getCodeImmatriculation();
+        if (p.getCarteId() != null && !"MANUEL".equals(p.getModeRapprochement())) {
+            p.setCarteRefuseeId(p.getCarteId());
+        }
+        p.setProduite(false);
+        p.setCarteId(null);
+        p.setCodeImmatriculation(null);
+        p.setDateProduction(null);
+        p.setModeRapprochement(null);
+        p.setProductionPar(Session.courante().nom());
+        p.setCommentaireProduction(motif);
+        personnes.save(p);
+        recompter(p.getEnrolementId());
+        journal.tracer("Enrôlé remis à produire (manuel)", p.getPrenom() + " " + p.getNom(),
+                (ancienne == null ? "" : "carte " + ancienne + " écartée – ") + motif);
+        return p;
+    }
+
+    /**
+     * Cartes qui pourraient être celle de la personne malgré une erreur de saisie : même NIN, même nom,
+     * ou même date de naissance avec un prénom ou un nom proche. Les cartes déjà reliées à un enrôlé sont
+     * signalées.
+     */
+    @Transactional(readOnly = true)
+    public List<Proposition> propositions(String personneId) {
+        PersonneEnrolee p = personnes.findById(personneId).orElseThrow(() -> ExceptionMetier.introuvable("Personne enrôlée introuvable."));
+        Map<String, CarteBeneficiaire> trouvees = new LinkedHashMap<>();
+        if (p.getNin() != null) cartes.findByNinIn(List.of(p.getNin())).forEach(c -> trouvees.put(c.getId(), c));
+        if (p.getNomCle() != null) cartes.findByNomCleIn(List.of(p.getNomCle())).forEach(c -> trouvees.put(c.getId(), c));
+        if (p.getDateNaissance() != null) {
+            String pr = Normalisation.texte(p.getPrenom()), no = Normalisation.texte(p.getNom());
+            cartes.findTop300ByDateNaissance(p.getDateNaissance()).stream()
+                    .filter(c -> proche(pr, Normalisation.texte(c.getPrenom())) || proche(no, Normalisation.texte(c.getNom())))
+                    .forEach(c -> trouvees.put(c.getId(), c));
+        }
+        trouvees.remove(p.getCarteRefuseeId());
+        Map<String, PersonneEnrolee> reliees = personnes.findByCarteIdIn(trouvees.keySet()).stream()
+                .collect(Collectors.toMap(PersonneEnrolee::getCarteId, x -> x, (a, b) -> a));
+        return trouvees.values().stream().limit(15).map(c -> {
+            PersonneEnrolee r = reliees.get(c.getId());
+            return new Proposition(com.csu.pharmacie.cartes.dto.CarteResume.de(c),
+                    r == null ? null : r.getPrenom() + " " + r.getNom());
+        }).toList();
+    }
+
+    /** Carte proposée ; {@code dejaRelieeA} : enrôlé auquel elle est déjà reliée, le cas échéant. */
+    public record Proposition(com.csu.pharmacie.cartes.dto.CarteResume carte, String dejaRelieeA) {
+    }
+
+    /** Même mot, ou une à deux lettres d'écart (faute de frappe). */
+    private static boolean proche(String a, String b) {
+        if (a == null || b == null || a.isEmpty() || b.isEmpty()) return false;
+        if (a.equals(b)) return true;
+        int max = Math.max(a.length(), b.length()) >= 6 ? 2 : 1;
+        if (Math.abs(a.length() - b.length()) > max) return false;
+        int[] prec = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) prec[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int[] cour = new int[b.length() + 1];
+            cour[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                cour[j] = Math.min(Math.min(cour[j - 1] + 1, prec[j] + 1), prec[j - 1] + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+            }
+            prec = cour;
+        }
+        return prec[b.length()] <= max;
     }
 
     private static boolean ninsContraires(PersonneEnrolee p, CarteBeneficiaire c) {

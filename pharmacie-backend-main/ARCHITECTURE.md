@@ -456,6 +456,16 @@ la pile complète, reprendre les services `cartes` et `front`, le volume `photos
   renvoie une réclamation corrigée). `DELETE …/rejet` annule le rejet. La contrainte CHECK des
   statuts et les colonnes `motif_rejet`, `rejete_par` sont mises à jour par `PreparationBase` au
   démarrage de service-cartes (sans attendre un redémarrage de service-identite).
+- *Rapprochement manuel enrôlé ↔ carte* (administrateur, distribution) : quand une erreur de
+  saisie empêche le rapprochement automatique, `GET /enrolements/personnes/{id}/propositions`
+  liste les cartes proches (même NIN, même nom, ou même date de naissance avec un prénom/nom à
+  1–2 lettres près) ; `POST …/production {carteId | codeImmatriculation, commentaire}` marque la
+  personne produite (`modeRapprochement = MANUEL`, une carte ne peut être reliée qu'à une seule
+  personne ; sans carte, le motif est obligatoire) ; `DELETE …/production?motif=` la remet « à
+  produire » (motif obligatoire) et, si le rapprochement était automatique, la carte est écartée
+  (`carteRefuseeId`) pour que le rapprochement automatique ne la reprenne pas. Chaque décision
+  est journalisée et figure dans la colonne « Rapprochement » de l'export. Colonnes ajoutées par
+  `PreparationBase`.
 - *« Aucune pièce »* (`typePiece = AUCUNE`) : réservé aux personnes à charge d'une
   réclamation ; ni numéro ni photo de pièce. Refusé pour l'adhérent.
 - *Suppression d'un compte* (`DELETE /utilisateurs/{id}`, administrateur) : refusée pour son

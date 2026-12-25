@@ -41,12 +41,16 @@ public class PreparationBase implements CommandLineRunner {
 
     /**
      * Évolutions du schéma, appliquées ici pour ne pas dépendre d'un redémarrage de service-identite :
-     * rejet des réclamations (statut REJETEE, motif). Idempotent.
+     * rejet des réclamations (statut REJETEE, motif), rapprochement manuel des enrôlés. Idempotent.
      */
     private void miseAJour() {
         try {
             jdbc.execute("ALTER TABLE cartes_reclamations ADD COLUMN IF NOT EXISTS motif_rejet VARCHAR(1000)");
             jdbc.execute("ALTER TABLE cartes_reclamations ADD COLUMN IF NOT EXISTS rejete_par VARCHAR(255)");
+            // rapprochement manuel des enrôlés
+            jdbc.execute("ALTER TABLE cartes_enrolement_personnes ADD COLUMN IF NOT EXISTS production_par VARCHAR(255)");
+            jdbc.execute("ALTER TABLE cartes_enrolement_personnes ADD COLUMN IF NOT EXISTS commentaire_production VARCHAR(500)");
+            jdbc.execute("ALTER TABLE cartes_enrolement_personnes ADD COLUMN IF NOT EXISTS carte_refusee_id VARCHAR(255)");
             // Contrainte CHECK figée par Hibernate sur les statuts connus à la création : refaite d'après l'énumération.
             String valeurs = java.util.Arrays.stream(com.csu.pharmacie.entity.cartes.StatutReclamation.values())
                     .map(v -> "'" + v.name() + "'").collect(java.util.stream.Collectors.joining(", "));

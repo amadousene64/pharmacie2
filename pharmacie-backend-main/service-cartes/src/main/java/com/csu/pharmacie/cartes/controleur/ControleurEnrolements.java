@@ -95,6 +95,31 @@ public class ControleurEnrolements {
         Telechargement.zip(enrolements.dossierComplet(du, au, agentId), reponse);
     }
 
+    public record Production(String carteId, String codeImmatriculation, String commentaire) {
+    }
+
+    /** Rapprochement manuel : cartes qui pourraient être celle de la personne malgré une erreur de saisie. */
+    @GetMapping("/personnes/{id}/propositions")
+    @Acces({ADMIN, CARTES_DISTRIBUTION})
+    public List<ServiceRapprochement.Proposition> propositions(@PathVariable("id") String id) {
+        return rapprochement.propositions(id);
+    }
+
+    /** Marque produite une personne que le rapprochement automatique n'a pas reconnue (saisie erronée). */
+    @PostMapping("/personnes/{id}/production")
+    @Acces({ADMIN, CARTES_DISTRIBUTION})
+    public com.csu.pharmacie.entity.cartes.PersonneEnrolee marquerProduite(@PathVariable("id") String id, @RequestBody Production p) {
+        return rapprochement.marquerProduite(id, p.carteId(), p.codeImmatriculation(), p.commentaire());
+    }
+
+    /** Remet « à produire » (mauvais rapprochement, erreur) ; motif obligatoire. */
+    @DeleteMapping("/personnes/{id}/production")
+    @Acces({ADMIN, CARTES_DISTRIBUTION})
+    public com.csu.pharmacie.entity.cartes.PersonneEnrolee remettreAProduire(@PathVariable("id") String id,
+                                                                            @RequestParam(value = "motif", required = false) String motif) {
+        return rapprochement.remettreAProduire(id, motif);
+    }
+
     @PostMapping("/rapprochement")
     @Acces(ADMIN)
     public ServiceRapprochement.Bilan rapprocher() {
